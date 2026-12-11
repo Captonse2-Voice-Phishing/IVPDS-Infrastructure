@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+
+# From the RAM measured in PLAN_DEPLOY_AWS.md step 0.1: e.g. "m6i.xlarge" (4 vCPU / 16 GB) or "m6i.large" (2 vCPU / 8 GB).
+instance_type = "m6i.xlarge"
+
+# Rebuilding after "terraform destroy": the snapshot name printed by db_final_snapshot_on_destroy.
+# db_restore_snapshot = "ivpds-db-final-1a2b3c4d"
