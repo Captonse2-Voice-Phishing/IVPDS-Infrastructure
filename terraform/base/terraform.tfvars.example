@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (git-ignored) and fill in.
+
+budget_email     = "you@example.com"
+budget_limit_usd = 50
+
+# Phase 1: "off". Phase 2: "cert", add the validation record at Nhân Hòa, then "on".
+admin_web = "off"

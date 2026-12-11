@@ -1,0 +1,110 @@
+# IVPDS on the AWS server (PLAN_DEPLOY_AWS.md). Started by scripts/deploy.sh:
+#   docker compose -p ivpds -f compose/compose.prod.yml --env-file /opt/ivpds/.env --env-file compose/models.env up ...
+# /opt/ivpds/.env comes from Parameter Store (scripts/render-env.sh); compose/models.env picks the AI models.
+# Differences from ivpds-backend/docker-compose.yml (development): no PostgreSQL (RDS), no MinIO (S3), no Mailpit
+# (real SMTP), Caddy in front for HTTPS, nothing but Caddy reachable from outside.
+
+name: ivpds
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?API_DOMAIN is required (deploy.conf)}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates: kept across restarts so Let's Encrypt is not asked again (it has rate limits).
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logging
+
+  # Internal: called only by the backend, never published.
+  ai:
+    build:
+      context: ../../ivpds-backend/ai
+      target: runtime
+    image: ivpds/ai:prod
+    restart: unless-stopped
+    environment:
+      AI_API_KEY: ${AI_API_KEY:?AI_API_KEY is required}
+      AI_LOG_LEVEL: INFO
+      AI_WHISPER_CPU_THREADS: ${AI_WHISPER_CPU_THREADS:-0}
+      AI_NLP_MODEL_DIR: /opt/models/nlp/${AI_NLP_MODEL_NAME:?AI_NLP_MODEL_NAME is required (compose/models.env)}
+      AI_NLP_MODEL_DIR_EN: /opt/models/nlp/${AI_NLP_MODEL_NAME_EN:?AI_NLP_MODEL_NAME_EN is required (compose/models.env)}
+      AI_STT_LANGUAGES: ${AI_STT_LANGUAGES:-vi,en}
+      AI_STT_LAZY_LOAD_EN: ${AI_STT_LAZY_LOAD_EN:-false}
+    volumes:
+      # Filled by scripts/sync-models.sh from the models bucket (checksums verified).
+      - /opt/ivpds/models:/opt/models/nlp:ro
+      - /opt/ivpds/models/stt:/opt/models/stt:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+    logging: *logging
+
+  backend:
+    build:
+      context: ../../ivpds-backend/backend
+    image: ivpds/backend:prod
+    restart: unless-stopped
+    environment:
+      # RDS PostgreSQL 17 enforces SSL.
+      DB_URL: jdbc:postgresql://${DB_HOST:?DB_HOST is required}:5432/ivpds?sslmode=require
+      DB_USERNAME: ivpds
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      # Amazon S3 instead of MinIO: same S3 API, virtual-hosted URLs.
+      STORAGE_ENDPOINT: https://s3.${REGION:?REGION is required}.amazonaws.com
+      STORAGE_REGION: ${REGION}
+      STORAGE_PATH_STYLE: "false"
+      STORAGE_BUCKET: ${STORAGE_BUCKET:?STORAGE_BUCKET is required}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?STORAGE_ACCESS_KEY is required}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?STORAGE_SECRET_KEY is required}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      AI_BASE_URL: http://ai:8000
+      AI_API_KEY: ${AI_API_KEY}
+      AI_TRANSCRIPTION_TIMEOUT: 10m
+      ANALYSIS_AUTO_START: "true"
+      REPORT_TIME_ZONE: Asia/Ho_Chi_Minh
+      # Closed beta: new accounts wait for an administrator (PLAN_DEPLOY_AWS.md Q3).
+      REGISTRATION_REQUIRE_APPROVAL: "true"
+      # No public API documentation in production.
+      SPRINGDOC_API_DOCS_ENABLED: "false"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "false"
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?ADMIN_EMAIL is required}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+      MAIL_HOST: ${MAIL_HOST:-smtp.gmail.com}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USER:?MAIL_USER is required}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:?MAIL_PASSWORD is required}
+      MAIL_SMTP_AUTH: "true"
+      MAIL_SMTP_STARTTLS: "true"
+      MAIL_FROM: ${MAIL_FROM:-${MAIL_USER}}
+      PUSH_ENABLED: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

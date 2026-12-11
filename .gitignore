@@ -1,0 +1,15 @@
+# Terraform: state and plans can describe the whole account; working folders are rebuilt by "terraform init".
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+# Per-person values (email for budget alerts, instance size): commit only the .example files.
+terraform.tfvars
+*.auto.tfvars
+
+# Keys and secrets must never be committed.
+*.pem
+*.key
+ivpds-deploy*
+.env
