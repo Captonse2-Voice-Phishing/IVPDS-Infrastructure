@@ -82,8 +82,8 @@ services:
       AI_TRANSCRIPTION_TIMEOUT: 10m
       ANALYSIS_AUTO_START: "true"
       REPORT_TIME_ZONE: Asia/Ho_Chi_Minh
-      # Closed beta: new accounts wait for an administrator (PLAN_DEPLOY_AWS.md Q3).
-      REGISTRATION_REQUIRE_APPROVAL: "true"
+      # Anyone can register and use the app at once. Administrator accounts always wait for approval (backend rule).
+      REGISTRATION_REQUIRE_APPROVAL: "false"
       # No public API documentation in production.
       SPRINGDOC_API_DOCS_ENABLED: "false"
       SPRINGDOC_SWAGGER_UI_ENABLED: "false"
